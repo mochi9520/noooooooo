@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>SteamBeat 進階版</title>
+<style>
+body { margin:0; background:#2b2b2b; font-family:Arial; color:#fff; }
+#game-container { position:relative; width:800px; height:600px; margin:auto; background:linear-gradient(#3a2a2a,#1f1f1f); overflow:hidden; }
+canvas { display:block; }
+#ui { position:absolute; top:10px; left:10px; z-index:10; }
+#ui div { margin-bottom:5px; }
+#musicUpload { position:absolute; bottom:10px; left:10px; z-index:10; }
+#difficulty { position:absolute; bottom:10px; right:10px; z-index:10; }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="game-canvas" width="800" height="600"></canvas>
+  <div id="ui">
+    <div id="score">Score: 0</div>
+    <div id="combo">Combo: 0</div>
+    <div id="coins">Coins: 0</div>
+  </div>
+  <input type="file" id="musicUpload" accept="audio/*">
+  <select id="difficulty">
+    <option value="easy">簡單</option>
+    <option value="medium">中等</option>
+    <option value="hard">困難</option>
+  </select>
+</div>
+
+<script>
+const canvas=document.getElementById('game-canvas');
+const ctx=canvas.getContext('2d');
+
+let score=0, combo=0, coins=0;
+let notes=[], goldNotes=[], effects=[], steam=[];
+let lastNoteTime=0, bpm=120, noteInterval=60000/bpm;
+let audio=new Audio(), musicLoaded=false;
+let speed=3;
+
+const noteColumns=[200,300,500,600];
+const keyMap={'d':0,'f':1,'j':2,'k':3};
+const difficultySelect=document.getElementById('difficulty');
+
+difficultySelect.addEventListener('change',()=>{
+    const val=difficultySelect.value;
+    speed=(val==='easy')?3:(val==='medium'?5:7);
+});
+
+let character={x:400,y:530,state:'idle',stateTimer:0};
+
+document.getElementById('musicUpload').addEventListener('change',(e)=>{
+    const file=e.target.files[0];
+    if(file){ audio.src=URL.createObjectURL(file); audio.play(); musicLoaded=true; }
+});
+
+window.addEventListener('keydown',(e)=>{
+    const key=e.key.toLowerCase();
+    if(!(key in keyMap)) return;
+    const col=keyMap[key];
+    let hit=false, hitType='Miss';
+
+    for(let note of notes){
+        if(!note.hit && note.column===col){
+            const delta=Math.abs(note.y-500);
+            if(delta<=20){ hit=true; note.hit=true; score+=100; combo++; hitType='Perfect'; character.state='happy'; character.stateTimer=10; spawnSteam(noteColumns[col],500); }
+            else if(delta<=40){ hit=true; note.hit=true; score+=50; combo++; hitType='Good'; character.state='smile'; character.stateTimer=10; spawnSteam(noteColumns[col],500); }
+            break;
+        }
+    }
+
+    for(let g of goldNotes){
+        if(!g.collected && g.column===col && Math.abs(g.y-500)<30){ g.collected=true; coins++; score+=200; }
+    }
+
+    if(!hit){ combo=0; character.state='sad'; character.stateTimer=10; }
+    document.getElementById('score').innerText=`Score: ${score}`;
+    document.getElementById('combo').innerText=`Combo: ${combo}`;
+    document.getElementById('coins').innerText=`Coins: ${coins}`;
+
+    if(hit) effects.push({x:noteColumns[col], y:500, type:hitType, alpha:1});
+});
+
+function spawnNote(){
+    const col=Math.floor(Math.random()*4);
+    notes.push({column:col,y:0,hit:false});
+    if(Math.random()<0.2) goldNotes.push({column:col,y:0,collected:false});
+}
+
+function spawnSteam(x,y){
+    steam.push({x,y,alpha:1,radius:5});
+}
+
+function gameLoop(timestamp){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // 動態齒輪背景
+    for(let i=0;i<5;i++){
+        ctx.strokeStyle='#555';
+        ctx.lineWidth=2;
+        ctx.beginPath();
+        ctx.arc(100+i*150,100,30+i*5,0,(timestamp/1000+i)%Math.PI*2);
+        ctx.stroke();
+    }
+
+    // 判定線
+    ctx.fillStyle='#fff'; ctx.fillRect(0,500,canvas.width,5);
+
+    const now=Date.now();
+    if(musicLoaded && now-lastNoteTime>noteInterval){ spawnNote(); lastNoteTime=now; }
+
+    // 音符
+    for(let note of notes){ note.y+=speed; ctx.fillStyle=note.hit?'#888':'#ff0'; ctx.fillRect(noteColumns[note.column]-20,note.y,40,20); }
+    notes=notes.filter(n=>n.y<600);
+
+    // 金幣
+    for(let g of goldNotes){ g.y+=speed; ctx.fillStyle=g.collected?'#444':'#ffd700'; ctx.beginPath(); ctx.arc(noteColumns[g.column],g.y,10,0,Math.PI*2); ctx.fill(); }
+    goldNotes=goldNotes.filter(g=>g.y<600);
+
+    // 判定動畫
+    for(let i=effects.length-1;i>=0;i--){
+        const e=effects[i]; ctx.globalAlpha=e.alpha;
+        if(e.type==='Perfect'){ ctx.fillStyle='lime'; ctx.beginPath(); ctx.arc(e.x,e.y,30*(1-e.alpha),0,Math.PI*2); ctx.fill(); }
+        else if(e.type==='Good'){ ctx.fillStyle='cyan'; ctx.beginPath(); ctx.arc(e.x,e.y,20*(1-e.alpha),0,Math.PI*2); ctx.fill(); }
+        e.alpha-=0.03; if(e.alpha<=0) effects.splice(i,1);
+        ctx.globalAlpha=1;
+    }
+
+    // 蒸氣動畫
+    for(let i=steam.length-1;i>=0;i--){
+        const s=steam[i];
+        ctx.globalAlpha=s.alpha;
+        ctx.fillStyle='rgba(200,200,255,0.5)';
+        ctx.beginPath();
+        ctx.arc(s.x,s.y,s.radius,0,Math.PI*2);
+        ctx.fill();
+        s.y-=0.5; s.radius+=0.2; s.alpha-=0.02;
+        if(s.alpha<=0) steam.splice(i,1);
+        ctx.globalAlpha=1;
+    }
+
+    // 角色動畫
+    drawCharacter();
+
+    requestAnimationFrame(gameLoop);
+}
+
+function drawCharacter(){
+    const c=character;
+    let color='#fff';
+    if(c.state==='happy') color='lime';
+    else if(c.state==='smile') color='cyan';
+    else if(c.state==='sad') color='red';
+    ctx.fillStyle=color;
+    ctx.beginPath();
+    ctx.arc(c.x,c.y,20,0,Math.PI*2);
+    ctx.fill();
+    if(c.stateTimer>0) c.stateTimer--; else c.state='idle';
+}
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>

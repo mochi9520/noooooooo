@@ -1,0 +1,15 @@
+SteamBeat/
+│
+├─ index.html
+├─ css/
+│   └─ style.css
+├─ js/
+│   ├─ main.js
+│   ├─ game.js
+│   ├─ audio.js
+│   ├─ ui.js
+│   └─ assets.js
+└─ assets/
+    ├─ images/
+    ├─ audio/
+    └─ fonts/
